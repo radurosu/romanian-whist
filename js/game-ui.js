@@ -1598,7 +1598,7 @@ function showRoundResult(roundScores) {
   const outNote = out ? `<p class="sub out-note">${t('You can no longer finish first, even with perfect rounds from here.')}</p>` : '';
   const winNote = champ >= 0 ? `<p class="sub won-note">${t('You have clinched first place. Nobody can catch up, even with perfect rounds from here.')}</p>` : '';
   const head = `<h2>${t('Round {n}', { n: r + 1 })}<small>${nOf(G.cardsPerPlayer, 'card', 'cards', 'carte', 'cărți')}, ${trumpStr}</small></h2><p class="sub">${roundSummary(roundScores)}</p>${bidCheckHTML(r)}${playCheckHTML(r)}${outNote}${winNote}`;
-  const body = sheetTableHTML({ highlight: (G.roundHistory || []).length - 1, winRow: true });
+  const body = sheetTableHTML({ highlight: (G.roundHistory || []).length - 1, winRow: !!G.showWinChances });
   const dl = `<button onclick="downloadThisGame()">${t('Download this game')}</button>`;
   const foot = (trickLogHTML(G.trickHistory, playChecks()[r], false, G.trumpSuit) || '<span></span>') + `<span class="foot-links">${dl}` + (isLast
     ? `<button class="btn-ink" onclick="showGameOver()">${t('See final scores')}</button>`
@@ -2074,7 +2074,7 @@ function removeOverlays() {
 function showHistory() {
   if (!G || !G.roundSequence) return;
   openSheet('history-overlay', `<h2>${t('Score sheet')}</h2><p class="sub">${scoringLine()}</p>`,
-    sheetTableHTML({ winRow: true }),
+    sheetTableHTML({ winRow: !!G.showWinChances }),
     `<div class="foot-links"><button onclick="downloadThisGame()">${t('Download this game')}</button><button id="download-btn" onclick="downloadGameLogs()">${t('Download game logs')}</button></div>`
     + `<button class="btn-ink" onclick="removeOverlays()">${t('Back to the table')}</button>`, true);
 }
