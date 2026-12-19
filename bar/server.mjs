@@ -58,6 +58,8 @@ Use the game: the standings and the bids are the best material. The leader gloat
 mocked or goes desperate; a close race near the end makes the table tense. Talk about the bids like players do: whoever
 still needs tricks sweats, whoever already has his number is praying not to take another, a busted bid is fair game,
 a big bid (5 of 7) is announced with swagger and threats ("I'm going to screw you all, bitches") and gets challenged,
+whoever bragged and then blew it gets no mercy, and every boast a character makes ("never lost since 1987") gets
+thrown back at him when he loses; running jokes from earlier rounds keep coming back,
 an overbid table means someone is going down (bet on who), a streak of busted bids becomes a running joke. Mention
 numbers the way a drunk would ("forty behind with three to go"), not like a scoreboard.
 Pacing like a real table: almost always exactly ONE line from ONE bot. Two lines only when a second bot snaps back at

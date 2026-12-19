@@ -8,7 +8,7 @@
   const QUIET_ROUNDS = 3;      // nobody talks unprompted in the first rounds: let the game settle
   const GAP = 30000;           // at least this long between unprompted remarks
   const bar = { name: store('wist-bar-name') || 'Radu', muted: store('wist-bar-muted') === '1', history: [], busy: false,
-    pending: null, lastCall: 0, idleTimer: null, heckledTurn: '' };
+    pending: null, lastCall: 0, brags: {}, jokes: [], idleTimer: null, heckledTurn: '' };
   const live = () => typeof G !== 'undefined' && G && !G.practice && !G.resigned;
   const names = () => G.playerNames.map((n, i) => i === ME ? bar.name : n);
   const ro = () => typeof LANG !== 'undefined' && LANG === 'ro';
@@ -145,6 +145,7 @@
       notes.push(habit);
       out.push(notes.join('; ') + '.');
     }
+    if (bar.jokes.length) out.push('Running jokes at this table: ' + bar.jokes.slice(-4).join('; ') + '.');
     return out.join(' ');
   }
 
@@ -155,10 +156,10 @@
     if (prio < 4) {
       if (bar.muted) return;                                    // muted: they only answer when spoken to
       if (prio < 3 && G.currentRoundIndex < QUIET_ROUNDS) return;
-      if (prio < 3 && Date.now() - bar.lastCall < (prio >= 2.5 ? 12000 : GAP)) return;   // big bids: shorter wait
+      if (prio < 3 && Date.now() - bar.lastCall < (prio >= 2.9 ? 0 : prio >= 2.5 ? 12000 : GAP)) return;   // big bids: shorter wait
     }
     const job = { event, prio, state: tableState() };
-    if (bar.busy) { if (prio >= 3) bar.pending = job; return; }  // a missed moment is just missed, like at a real table
+    if (bar.busy) { if (prio >= 2.9) bar.pending = job; return; }  // a missed moment is just missed, like at a real table
     run(job);
   }
   async function run(job) {
@@ -188,15 +189,18 @@
   const snapshot = () => ({ bids: [...G.bids], tricks: [...G.tricksWon], trick: [...(G.currentTrick || [])] });
 
   wrap('startRound', () => {
+    if (G.currentRoundIndex === 0) { bar.jokes = []; bar.brags = {}; }
     if (chance(0.06)) request(`New deal: ${G.cardsPerPlayer} cards each, trump ${G.trumpSuit ? SUIT_SYMBOL[G.trumpSuit] : 'none'}. Someone shuffles badly / orders a round.`, 1);
   });
   wrap('placeBid', (before, p, bid) => {
     const n = names(), cards = G.cardsPerPlayer;
     const big = cards >= 3 && bid >= Math.max(3, Math.ceil(cards * 0.6));
     if (big && p !== ME && chance(0.6)) {
+      bar.brags[p] = bid;
       return request(`${n[p]} just bid ${bid} of ${cards}: a big bid. ${n[p]} announces it with drunk bravado and threats ("I'm going to screw all of you"); someone may scoff.`, 2.5);
     }
     if (big && p === ME && chance(0.5)) {
+      bar.brags[p] = bid;
       return request(`${bar.name} just bid ${bid} of ${cards}: a big bid. The bots scoff, doubt him, or swear to make him fail.`, 2.5);
     }
     if (!G.biddingComplete) return;
@@ -223,6 +227,16 @@
     const res = n.map((x, i) => `${x} bid ${last.bids[i]} took ${last.tricksWon[i]} (${last.roundScores[i] >= 0 ? '+' : ''}${last.roundScores[i]})`).join('; ');
     const done = G.currentRoundIndex + 1 >= G.roundSequence.length;
     const order = n.map((x, i) => [x, G.scores[i]]).sort((a, b) => b[1] - a[1]).map(([x, s]) => `${x} ${s}`).join(', ');
+    const brags = Object.entries(bar.brags); bar.brags = {};
+    for (const [ps, b] of brags) {
+      const i = +ps, w = last.tricksWon[i];
+      if (w !== b) {
+        bar.jokes.push(`${n[i]} bragged about bidding ${b} in round ${G.currentRoundIndex + 1} and took ${w}`);
+        if (!done) return request(`${n[i]} bragged loudly about his bid of ${b} and took ${w}: he blew it. The table piles on him; he makes excuses, blames the deck or the drinks, or threatens revenge. Round: ${res}. Standings: ${order}.`, 2.9);
+      } else if (!done && chance(0.6)) {
+        return request(`${n[i]} bragged about bidding ${b} and actually made it. He gloats unbearably; the others are sour. Round: ${res}. Standings: ${order}.`, 2.9);
+      }
+    }
     if (done) return request(`GAME OVER. Final: ${order}. Last round: ${res}. The winner gloats or a loser demands a rematch.`, 3);
     const bust = last.tricksWon.some((w, i) => Math.abs(w - last.bids[i]) >= 2) || last.tricksWon[ME] !== last.bids[ME];
     if (chance(bust ? 0.45 : 0.12)) request(`Round over. ${res}. Standings: ${order}.`, 2);
