@@ -36,3 +36,15 @@ The engine tests cover scoring, deck/round construction, the last-bid restrictio
 The alternative sidebar can be collapsed with its edge arrow; the preference stays on this browser. Eight-card rounds show their position within that block, and each completed score-sheet row shows your signed lead over the strongest opponent.
 
 Enable **Show win chances after each round** before starting to show a score-based Monte Carlo estimate on round results. The choice is saved with the game. Resignation always includes an estimate in its confirmation. The model simulates future score outcomes using a smoothed estimate of each player's bid accuracy; it is approximate, does not evaluate the current hand, and counts ties for first as wins. Only mathematical bounds/final results are labelled exactly 0% or 100%. Its private random generator does not affect deals or AI decisions.
+
+## The bar (Grok table talk)
+
+`bar/server.mjs` serves the table with drunk, trash-talking opponents voiced by xAI Grok: speech bubbles at their seats after bids, notable tricks, round ends and long thinks, plus a "Bar talk" drawer to talk back. It sends only public table facts (bids, tricks, scores) and the chat, never hands. The xAI key stays on the server.
+
+```sh
+XAI_API_KEY=... node bar/server.mjs     # http://127.0.0.1:8790/
+```
+
+`/` is `table.html` with `css/bar.css` and `js/bar.js` added at request time. Only game files are served (allow-list); `.env`, `CLAUDE.md`, `local-secrets.js`, logs and tooling are 404. Env: `WHIST_BAR_MODEL` (default `grok-4.20-0309-non-reasoning`, ~1 s), `WHIST_BAR_RPM` (40), `WHIST_BAR_PORT`, `WHIST_BAR_HOST`.
+
+On the Pi it runs as `whist-bar.service` (key in `/etc/whist-bar.env`) behind nginx at `/whist/` with the family login. Syncthing keeps the files current; restart the service after changing `bar/server.mjs`.
