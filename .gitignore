@@ -16,3 +16,7 @@ CLAUDE.md
 .env.*
 !.env.example
 local-secrets.js
+
+# Arena run output and exported game dumps
+arena/logs/
+whist-games-*.json
