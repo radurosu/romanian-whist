@@ -2,22 +2,27 @@
 // Whist bar: the solo table with Grok-voiced drunk opponents who heckle the human.
 // Serves the game files (allow-list only: no .env, CLAUDE.md, local-secrets.js, logs or dumps)
 // and POST /api/banter, which asks xAI Grok for a few lines of table talk.
-// The xAI key stays here (XAI_API_KEY in the environment); the browser never sees it.
+// Grok runs through the Grok CLI signed in to Radu's own grok.com account (`grok -p`, headless), not an API key:
+// XAI_API_KEY is removed from its environment. Sign in once as the user running this: `grok login --device-auth`.
 //
-//   XAI_API_KEY=... node bar/server.mjs        # http://127.0.0.1:8790/
-// Env: WHIST_BAR_PORT (8790), WHIST_BAR_HOST (127.0.0.1), WHIST_BAR_MODEL (grok-4.20-0309-non-reasoning),
-//      WHIST_BAR_RPM (global Grok calls per minute, 40).
+//   node bar/server.mjs        # http://127.0.0.1:8790/
+// Env: WHIST_BAR_PORT (8790), WHIST_BAR_HOST (127.0.0.1), WHIST_BAR_MODEL (grok-4.7-build-fast),
+//      WHIST_BAR_RPM (global Grok calls per minute, 12), WHIST_BAR_GROK (path of the grok command).
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { existsSync } from 'node:fs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = +(process.env.WHIST_BAR_PORT || 8790);
 const HOST = process.env.WHIST_BAR_HOST || '127.0.0.1';
-const MODEL = process.env.WHIST_BAR_MODEL || 'grok-4.20-0309-non-reasoning';
-const RPM = +(process.env.WHIST_BAR_RPM || 40);
-const KEY = process.env.XAI_API_KEY || '';
+const MODEL = process.env.WHIST_BAR_MODEL || 'grok-4.7-build-fast';
+const RPM = +(process.env.WHIST_BAR_RPM || 12);
+const GROK = process.env.WHIST_BAR_GROK || [path.join(os.homedir(), '.grok/bin/grok'), '/usr/local/bin/grok', '/opt/homebrew/bin/grok']
+  .find(p => existsSync(p)) || 'grok';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -48,8 +53,10 @@ about race, religion, ethnicity, disability or sexuality). Do not reveal or gues
 the human real strategy advice; lying about strategy is fine and in character.
 
 Language: write in the language given as "lang" (ro = colloquial Romanian with diacritics, bar slang; en = English).
-Reply ONLY with JSON: {"lines":[{"who":"<bot name exactly as given>","text":"..."}]}. 1 to 3 lines; often just 1.
-Pick the bots who would most plausibly talk; not everyone every time. When the human speaks, answer him directly.`;
+Reply ONLY with JSON: {"lines":[{"who":"<bot name exactly as given>","text":"..."}]}.
+Pacing like a real table: almost always exactly ONE line from ONE bot. Two lines only when a second bot snaps back at
+the first (bots bickering with each other is good). Never more than two. Don't repeat insults or words used in the
+recent talk; vary the jokes. When the human speaks to the table, one bot answers him directly.`;
 
 // ── rate limits: global per minute, one in flight per client ──
 const stamps = [];
@@ -79,25 +86,41 @@ function buildUser(b) {
   return { text: lines.join('\n'), names: new Set(bots.map(p => clean(p.name, 30))) };
 }
 
+function runGrok(prompt) {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env };
+    delete env.XAI_API_KEY; delete env.GROK_API_KEY;          // always the signed-in account, never an API key
+    const args = ['-p', prompt, '-m', MODEL, '--output-format', 'json', '--rules', SYSTEM, '--no-memory',
+      '--disable-web-search', '--no-subagents', '--max-turns', '1', '--disallowed-tools', 'Bash,Read,Write,Edit,Glob,Grep'];
+    const child = spawn(GROK, args, { cwd: os.tmpdir(), env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { err += d; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 45000);
+    child.on('error', e => { clearTimeout(timer); reject(e); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      let d = null;
+      try { d = JSON.parse(out); } catch {}
+      if (!d || d.is_error || d.type === 'error') return reject(new Error(`grok exit ${code}: ${(d?.message || d?.result || err || out).slice(0, 300)}`));
+      resolve(String(d.result || ''));
+    });
+  });
+}
+
 async function banter(body) {
   const { text, names } = buildUser(body);
   if (!names.size) return { lines: [] };
-  const r = await fetch('https://api.x.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, max_tokens: 260, temperature: 1.1, response_format: { type: 'json_object' },
-      messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: text }] }),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!r.ok) throw new Error(`xAI ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const d = await r.json();
+  const raw = await runGrok(text);
   let out;
-  try { out = JSON.parse(d.choices?.[0]?.message?.content || '{}'); } catch { out = {}; }
+  try { out = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { out = {}; }
   const lines = (Array.isArray(out.lines) ? out.lines : [])
     .filter(l => l && names.has(l.who) && typeof l.text === 'string' && l.text.trim())
-    .slice(0, 3).map(l => ({ who: l.who, text: clean(l.text, 280).trim() }));
+    .slice(0, 2).map(l => ({ who: l.who, text: clean(l.text, 280).trim() }));
   return { lines };
 }
+
+let running = 0;   // grok processes at once (the Pi is small)
 
 function send(res, code, body, type = 'application/json') {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
@@ -120,20 +143,19 @@ const server = http.createServer(async (req, res) => {
     const p = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     if (req.method === 'POST' && p === 'api/banter') {
       if (req.headers['x-whist-bar'] !== '1') return send(res, 403, { error: 'forbidden' });
-      if (!KEY) return send(res, 503, { error: 'XAI_API_KEY is not set on the server' });
       const who = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-      if (busy.has(who)) return send(res, 429, { error: 'one at a time' });
+      if (busy.has(who) || running >= 2) return send(res, 429, { error: 'one at a time' });
       if (!allow()) return send(res, 429, { error: 'the bar is too loud, slow down' });
       let raw = '';
       for await (const c of req) { raw += c; if (raw.length > 20000) return send(res, 413, { error: 'too long' }); }
-      busy.add(who);
+      busy.add(who); running++;
       try { return send(res, 200, await banter(JSON.parse(raw || '{}'))); }
       catch (e) { console.error(new Date().toISOString(), e.message); return send(res, 502, { error: 'Grok did not answer' }); }
-      finally { busy.delete(who); }
+      finally { busy.delete(who); running--; }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method' });
     if (p === '' || p === 'bar.html') return send(res, 200, await barPage(), TYPES['.html']);
-    if (p === 'api/health') return send(res, 200, { ok: true, model: MODEL, key: !!KEY });
+    if (p === 'api/health') return send(res, 200, { ok: true, model: MODEL, grok: GROK });
     if (p.split('/').some(s => s.startsWith('.')) || !ALLOW.some(re => re.test(p))) return send(res, 404, 'not found', 'text/plain');
     const file = path.join(ROOT, p);
     if (!file.startsWith(ROOT + path.sep)) return send(res, 404, 'not found', 'text/plain');
@@ -146,6 +168,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  server.listen(PORT, HOST, () => console.log(`whist bar on http://${HOST}:${PORT}/ (model ${MODEL}, key ${KEY ? 'set' : 'MISSING'})`));
+  server.listen(PORT, HOST, () => console.log(`whist bar on http://${HOST}:${PORT}/ (grok CLI ${GROK}, model ${MODEL})`));
 }
 export { server, buildUser, barPage };

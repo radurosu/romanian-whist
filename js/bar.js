@@ -5,6 +5,8 @@
   if (window.whistBar) return;
   window.whistBar = true;
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+  const QUIET_ROUNDS = 3;      // nobody talks unprompted in the first rounds: let the game settle
+  const GAP = 30000;           // at least this long between unprompted remarks
   const bar = { name: store('wist-bar-name') || 'Radu', muted: store('wist-bar-muted') === '1', history: [], busy: false,
     pending: null, lastCall: 0, idleTimer: null, heckledTurn: '' };
   const live = () => typeof G !== 'undefined' && G && !G.practice && !G.resigned;
@@ -51,7 +53,7 @@
     if (!text) return;
     input.value = '';
     say(bar.name, text, true);
-    if (live()) request(`${bar.name} says to the table: "${text}"`, 4, true);
+    if (live()) request(`${bar.name} says to the table: "${text}"`, 4);
   });
 
   function seatEl(p) {
@@ -97,12 +99,15 @@
     return `Round ${G.currentRoundIndex + 1} of ${G.roundSequence.length}, ${G.cardsPerPlayer} cards each, trump ${trump}. ` + rows.join('; ');
   }
 
-  // priority: 4 = the human spoke, 3 = always (round end), 2 = juicy, 1 = filler
-  function request(event, prio = 1, now = false) {
-    if (bar.muted && prio < 4) return;          // muted: they only answer when spoken to
-    if (!now && Date.now() - bar.lastCall < (prio >= 2 ? 3500 : 9000)) return;
+  // priority: 4 = the human spoke (always answered), 3 = game over, 2 = juicy, 1 = filler
+  function request(event, prio = 1) {
+    if (prio < 4) {
+      if (bar.muted) return;                                    // muted: they only answer when spoken to
+      if (prio < 3 && G.currentRoundIndex < QUIET_ROUNDS) return;
+      if (prio < 3 && Date.now() - bar.lastCall < GAP) return;
+    }
     const job = { event, prio, state: tableState() };
-    if (bar.busy) { if (!bar.pending || bar.pending.prio <= prio) bar.pending = job; return; }
+    if (bar.busy) { if (prio >= 3) bar.pending = job; return; }  // a missed moment is just missed, like at a real table
     run(job);
   }
   async function run(job) {
@@ -113,8 +118,8 @@
         body: JSON.stringify({ lang: ro() ? 'ro' : 'en', players, state: job.state, event: job.event, history: bar.history.slice(-14) }) });
       if (r.ok) {
         const { lines = [] } = await r.json();
-        for (const [i, l] of lines.entries()) setTimeout(() => say(l.who, l.text), i * 1400);
-        await new Promise(res => setTimeout(res, lines.length * 1400));
+        for (const [i, l] of lines.entries()) setTimeout(() => say(l.who, l.text), i * 2800);
+        await new Promise(res => setTimeout(res, lines.length * 2800));
       }
     } catch {}
     bar.busy = false;
@@ -132,8 +137,7 @@
   const snapshot = () => ({ bids: [...G.bids], tricks: [...G.tricksWon], trick: [...(G.currentTrick || [])] });
 
   wrap('startRound', () => {
-    if (G.currentRoundIndex === 0) request(`A new game starts. ${bar.name} sits down at the table with the regulars. Greet him the bar way.`, 3, true);
-    else if (chance(0.3)) request(`New deal: ${G.cardsPerPlayer} cards each, trump ${G.trumpSuit ? SUIT_SYMBOL[G.trumpSuit] : 'none'}. Someone shuffles badly / orders a round.`, 1);
+    if (chance(0.06)) request(`New deal: ${G.cardsPerPlayer} cards each, trump ${G.trumpSuit ? SUIT_SYMBOL[G.trumpSuit] : 'none'}. Someone shuffles badly / orders a round.`, 1);
   });
   wrap('placeBid', (before, p, bid) => {
     const n = names();
@@ -141,7 +145,7 @@
     const total = G.bids.reduce((a, b) => a + b, 0);
     const hb = G.bids[ME];
     const juicy = hb === 0 || hb >= Math.ceil(G.cardsPerPlayer * 0.6) || G.cardsPerPlayer === 1;
-    if (juicy || chance(0.45)) request(`Bidding done: ${n.map((x, i) => `${x} ${G.bids[i]}`).join(', ')} (total ${total} of ${G.cardsPerPlayer} tricks). ${bar.name} bid ${hb}.`, juicy ? 2 : 1);
+    if (chance(juicy ? 0.35 : 0.08)) request(`Bidding done: ${n.map((x, i) => `${x} ${G.bids[i]}`).join(', ')} (total ${total} of ${G.cardsPerPlayer} tricks). ${bar.name} bid ${hb}.`, juicy ? 2 : 1);
   });
   wrap('resolveTrick', before => {
     if (!G.lastTrick || before.trick.length !== G.numPlayers) return;
@@ -154,16 +158,16 @@
     else if (w !== ME && mine && G.trumpSuit && win.card.suit === G.trumpSuit && mine.card.suit !== G.trumpSuit) why = `${n[w]} trumped ${bar.name}'s ${card(mine.card)}.`;
     else if (w !== ME && G.tricksWon[w] > G.bids[w]) why = `${n[w]} is now over his bid (busted).`;
     else if (w === ME && took === bid) why = `${bar.name} now has exactly his ${bid}.`;
-    if (why && chance(0.55)) request(`Trick: ${played}. ${n[w]} won it. ${why}`, 2);
-    else if (chance(0.06)) request(`Trick: ${played}. ${n[w]} won it. Somebody spills a drink or starts a tangent.`, 1);
+    if (why && chance(0.2)) request(`Trick: ${played}. ${n[w]} won it. ${why}`, 2);
   });
   wrap('endRound', () => {
     const n = names(), last = G.roundHistory[G.roundHistory.length - 1];
     const res = n.map((x, i) => `${x} bid ${last.bids[i]} took ${last.tricksWon[i]} (${last.roundScores[i] >= 0 ? '+' : ''}${last.roundScores[i]})`).join('; ');
     const done = G.currentRoundIndex + 1 >= G.roundSequence.length;
     const order = n.map((x, i) => [x, G.scores[i]]).sort((a, b) => b[1] - a[1]).map(([x, s]) => `${x} ${s}`).join(', ');
-    request(done ? `GAME OVER. Final: ${order}. Last round: ${res}. React: winner gloats, losers whine, someone demands a rematch.`
-                 : `Round over. ${res}. Standings: ${order}.`, 3, true);
+    if (done) return request(`GAME OVER. Final: ${order}. Last round: ${res}. The winner gloats or a loser demands a rematch.`, 3);
+    const bust = last.tricksWon.some((w, i) => Math.abs(w - last.bids[i]) >= 2) || last.tricksWon[ME] !== last.bids[ME];
+    if (chance(bust ? 0.45 : 0.12)) request(`Round over. ${res}. Standings: ${order}.`, 2);
   });
 
   // a heckle when the human takes long on his turn
@@ -174,7 +178,7 @@
     const key = `${G.currentRoundIndex}:${G.phase}:${(G.trickHistory || []).length}:${(G.currentTrick || []).length}`;
     if (!myTurn) { bar.idleSince = 0; return; }
     if (!bar.idleSince || bar.idleKey !== key) { bar.idleSince = Date.now(); bar.idleKey = key; return; }
-    if (Date.now() - bar.idleSince > 18000 && bar.heckledTurn !== key) {
+    if (Date.now() - bar.idleSince > 35000 && bar.heckledTurn !== key) {
       bar.heckledTurn = key;
       request(`${bar.name} has been thinking for ages on his ${G.phase === 'bidding' ? 'bid' : 'card'}. Hurry him up.`, 2);
     }

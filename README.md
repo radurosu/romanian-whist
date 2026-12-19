@@ -39,12 +39,14 @@ Enable **Show win chances after each round** before starting to show a score-bas
 
 ## The bar (Grok table talk)
 
-`bar/server.mjs` serves the table with drunk, trash-talking opponents voiced by xAI Grok: speech bubbles at their seats after bids, notable tricks, round ends and long thinks, plus a "Bar talk" drawer to talk back. It sends only public table facts (bids, tricks, scores) and the chat, never hands. The xAI key stays on the server.
+`bar/server.mjs` serves the table with drunk, trash-talking opponents voiced by Grok: a speech bubble at a bot's seat now and then (a busted bid, a trumped trick, a slow think), bots sniping at each other, and a "Bar talk" drawer to talk back. They stay quiet for the first three rounds, leave at least 30 s between unprompted remarks, and usually only one bot speaks. Only public table facts (bids, tricks, scores) and the chat are sent, never hands.
+
+Grok runs through the Grok CLI signed in to your own grok.com account (`grok -p`, headless; model `grok-4.7-build-fast`, ~3 s), not an API key: `XAI_API_KEY` is stripped from its environment. Sign in once as the user running the server with `grok login --device-auth`.
 
 ```sh
-XAI_API_KEY=... node bar/server.mjs     # http://127.0.0.1:8790/
+node bar/server.mjs     # http://127.0.0.1:8790/
 ```
 
-`/` is `table.html` with `css/bar.css` and `js/bar.js` added at request time. Only game files are served (allow-list); `.env`, `CLAUDE.md`, `local-secrets.js`, logs and tooling are 404. Env: `WHIST_BAR_MODEL` (default `grok-4.20-0309-non-reasoning`, ~1 s), `WHIST_BAR_RPM` (40), `WHIST_BAR_PORT`, `WHIST_BAR_HOST`.
+`/` is `table.html` with `css/bar.css` and `js/bar.js` added at request time. Only game files are served (allow-list); `.env`, `CLAUDE.md`, `local-secrets.js`, logs and tooling are 404. Env: `WHIST_BAR_MODEL`, `WHIST_BAR_GROK` (path of `grok`), `WHIST_BAR_RPM` (12), `WHIST_BAR_PORT`, `WHIST_BAR_HOST`.
 
-On the Pi it runs as `whist-bar.service` (key in `/etc/whist-bar.env`) behind nginx at `/whist/` with the family login. Syncthing keeps the files current; restart the service after changing `bar/server.mjs`.
+On the Pi it runs as `whist-bar.service` behind nginx at `/whist/` with the family login. Syncthing keeps the files current; restart the service after changing `bar/server.mjs`.
