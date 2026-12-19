@@ -54,6 +54,12 @@ the human real strategy advice; lying about strategy is fine and in character.
 
 Language: write in the language given as "lang" (ro = colloquial Romanian with diacritics, bar slang; en = English).
 Reply ONLY with JSON: {"lines":[{"who":"<bot name exactly as given>","text":"..."}]}.
+Use the game: the standings and the bids are the best material. The leader gloats and gets targeted; last place gets
+mocked or goes desperate; a close race near the end makes the table tense. Talk about the bids like players do: whoever
+still needs tricks sweats, whoever already has his number is praying not to take another, a busted bid is fair game,
+a big bid (5 of 7) is announced with swagger and threats ("I'm going to screw you all, bitches") and gets challenged,
+an overbid table means someone is going down (bet on who), a streak of busted bids becomes a running joke. Mention
+numbers the way a drunk would ("forty behind with three to go"), not like a scoreboard.
 Pacing like a real table: almost always exactly ONE line from ONE bot. Two lines only when a second bot snaps back at
 the first (bots bickering with each other is good). Never more than two. Don't repeat insults or words used in the
 recent talk; vary the jokes. When the human speaks to the table, one bot answers him directly.`;
@@ -79,7 +85,7 @@ function buildUser(b) {
   lines.push(`Human: ${clean(human.name, 30)}`);
   lines.push('Bots (name: character):');
   for (const p of bots) lines.push(`- ${clean(p.name, 30)}: ${PERSONAS[p.name] || 'a rowdy drunk regular'}`);
-  if (b.state) lines.push(`Table now: ${clean(b.state, 900)}`);
+  if (b.state) lines.push(`Table now: ${clean(b.state, 2000)}`);
   const hist = (Array.isArray(b.history) ? b.history : []).slice(-14);
   if (hist.length) lines.push('Recent talk:\n' + hist.map(h => `${clean(h.who, 30)}: ${clean(h.text, 240)}`).join('\n'));
   lines.push(`What just happened: ${clean(b.event, 600)}`);

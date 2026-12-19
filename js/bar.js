@@ -93,18 +93,69 @@
 
   // ── what the table can see ──
   function tableState() {
-    const n = names();
+    const n = names(), N = G.numPlayers, cards = G.cardsPerPlayer;
+    const left = G.roundSequence.length - G.currentRoundIndex - 1;
     const trump = G.trumpSuit ? SUIT_SYMBOL[G.trumpSuit] : 'none';
-    const rows = n.map((nm, i) => `${nm}${i === ME ? ' (human)' : ''}: ${G.bids[i] == null ? 'no bid yet' : `bid ${G.bids[i]}, took ${G.tricksWon[i]}`}, score ${G.scores[i]}`);
-    return `Round ${G.currentRoundIndex + 1} of ${G.roundSequence.length}, ${G.cardsPerPlayer} cards each, trump ${trump}. ` + rows.join('; ');
+    const out = [`Round ${G.currentRoundIndex + 1} of ${G.roundSequence.length} (${left} left after this), ${cards} cards each, trump ${trump}.`];
+
+    // standings: who leads, gaps, where the human is
+    const order = [...Array(N).keys()].sort((a, b) => G.scores[b] - G.scores[a]);
+    const top = G.scores[order[0]];
+    out.push('Standings: ' + order.map((i, k) => `${k + 1}. ${n[i]} ${G.scores[i]}${k ? ` (${G.scores[i] - top})` : ''}`).join(', ') + '.');
+    const place = order.indexOf(ME) + 1;
+    const gap = place === 1 ? G.scores[ME] - G.scores[order[1]] : top - G.scores[ME];
+    out.push(place === 1 ? `${bar.name} leads by ${gap}.` : `${bar.name} is ${place} of ${N}, ${gap} behind the leader.`);
+    if (left <= 3 && N > 1 && Math.abs(G.scores[order[0]] - G.scores[order[1]]) <= 10) out.push('It is close and the game is nearly over.');
+
+    // this round's bids
+    if (G.bids.some(b => b != null)) {
+      out.push('Bids this round: ' + n.map((x, i) => {
+        const b = G.bids[i];
+        if (b == null) return `${x} not bid yet`;
+        const w = G.tricksWon[i];
+        const st = w > b ? `BUSTED, over by ${w - b}` : w === b ? (b === 0 ? 'clean so far' : 'has exactly his tricks, must take no more') : `needs ${b - w} more`;
+        return `${x} bid ${b}, took ${w} (${st})`;
+      }).join('; ') + '.');
+      if (G.bids.every(b => b != null)) {
+        const total = G.bids.reduce((a, b) => a + b, 0);
+        out.push(total > cards ? `The table bid ${total} for ${cards} tricks: overbid by ${total - cards}, somebody must go down.`
+          : `The table bid ${total} for ${cards} tricks: underbid by ${cards - total}, somebody will be forced to take extra.`);
+      }
+    }
+
+    // habits and streaks from earlier rounds
+    const hist = G.roundHistory || [];
+    if (hist.length >= 2) {
+      const notes = [];
+      for (let i = 0; i < N; i++) {
+        let streak = 0, made = null;
+        for (let r = hist.length - 1; r >= 0; r--) {
+          const ok = hist[r].tricksWon[i] === hist[r].bids[i];
+          if (made === null) made = ok;
+          if (ok !== made) break;
+          streak++;
+        }
+        if (streak >= (made ? 5 : 3)) notes.push(`${n[i]} ${made ? 'made' : 'missed'} his bid ${streak} rounds in a row`);
+      }
+      const mine = hist.map(h => h.tricksWon[ME] - h.bids[ME]);
+      const madeN = mine.filter(d => d === 0).length, over = mine.filter(d => d > 0).length, under = mine.filter(d => d < 0).length;
+      let habit = `${bar.name} made ${madeN} of ${hist.length} bids`;
+      if (over >= 2 && over > under) habit += ', usually takes more than he bids (bids too low)';
+      else if (under >= 2 && under > over) habit += ', usually falls short (bids too high)';
+      notes.push(habit);
+      out.push(notes.join('; ') + '.');
+    }
+    return out.join(' ');
   }
+
+  window.whistBarState = () => tableState();   // for checking what Grok is told
 
   // priority: 4 = the human spoke (always answered), 3 = game over, 2 = juicy, 1 = filler
   function request(event, prio = 1) {
     if (prio < 4) {
       if (bar.muted) return;                                    // muted: they only answer when spoken to
       if (prio < 3 && G.currentRoundIndex < QUIET_ROUNDS) return;
-      if (prio < 3 && Date.now() - bar.lastCall < GAP) return;
+      if (prio < 3 && Date.now() - bar.lastCall < (prio >= 2.5 ? 12000 : GAP)) return;   // big bids: shorter wait
     }
     const job = { event, prio, state: tableState() };
     if (bar.busy) { if (prio >= 3) bar.pending = job; return; }  // a missed moment is just missed, like at a real table
@@ -140,7 +191,14 @@
     if (chance(0.06)) request(`New deal: ${G.cardsPerPlayer} cards each, trump ${G.trumpSuit ? SUIT_SYMBOL[G.trumpSuit] : 'none'}. Someone shuffles badly / orders a round.`, 1);
   });
   wrap('placeBid', (before, p, bid) => {
-    const n = names();
+    const n = names(), cards = G.cardsPerPlayer;
+    const big = cards >= 3 && bid >= Math.max(3, Math.ceil(cards * 0.6));
+    if (big && p !== ME && chance(0.6)) {
+      return request(`${n[p]} just bid ${bid} of ${cards}: a big bid. ${n[p]} announces it with drunk bravado and threats ("I'm going to screw all of you"); someone may scoff.`, 2.5);
+    }
+    if (big && p === ME && chance(0.5)) {
+      return request(`${bar.name} just bid ${bid} of ${cards}: a big bid. The bots scoff, doubt him, or swear to make him fail.`, 2.5);
+    }
     if (!G.biddingComplete) return;
     const total = G.bids.reduce((a, b) => a + b, 0);
     const hb = G.bids[ME];
